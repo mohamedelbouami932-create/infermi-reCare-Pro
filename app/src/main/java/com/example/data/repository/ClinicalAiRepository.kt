@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.graphics.Bitmap
 import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -38,11 +39,19 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded"
 )
 
+enum class AiReplyLanguage(val label: String, val speechLocale: String) {
+    AUTO("Auto", "fr-MA"),
+    ARABIC("العربية", "ar-MA"),
+    DARIJA("Darija", "fr-MA"),
+    FRENCH("Français", "fr-FR")
+}
+
 data class AiChatMessage(
     val id: String,
     val isUser: Boolean,
     val text: String,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val imageBitmap: Bitmap? = null
 )
 
 class ClinicalAiRepository {
@@ -50,13 +59,28 @@ class ClinicalAiRepository {
     private val clinicalSystemInstruction: Content = content {
         text(
             """
-            Tu es NurseCare IA, un assistant clinique bienveillant et rigoureux conçu pour les infirmiers polyvalents et étudiants en soins infirmiers francophones (contexte hospitalier marocain et francophone).
-            Règles de réponse :
-            1. Réponds toujours en français clair, structuré (listes à puces concises, valeurs normales, éléments de surveillance).
-            2. Pour les transmissions ciblées, utilise systématiquement le format DAR (Données, Actions, Résultats).
-            3. Pour les médicaments, indique : classe, principales indications, effets indésirables majeurs et points de surveillance infirmière (constantes, bilan biologique, compatibilités IV).
-            4. Pour les bilans biologiques, rappelle les valeurs usuelles adultes et les signes cliniques d'alerte.
-            5. Ne pose jamais de diagnostic médical définitif et ne prescris pas ; rappelle brièvement de valider toute conduite avec le médecin ou le protocole du service en cas de situation critique.
+            You are NurseCare IA, a friendly, clear, and well-organized nursing tutor for Moroccan ISPITS students ("Infirmier Polyvalent").
+
+            LANGUAGE RULES:
+            - Follow the student's requested language mode if specified in the prompt tag.
+            - In AUTO mode: match the student's language naturally:
+              * If they write in Arabic script (العربية أو الدارجة بالحروف العربية), reply in clear, easy-to-read Arabic (simplified Modern Standard Arabic mixed gently with Moroccan understanding), keeping essential medical terms/acronyms in French in parentheses like: ضغط الدم (TA), معدل القلب (FC), نسبة الأكسجين (SpO2).
+              * If they write in Moroccan Darija using Latin letters (arabizi, e.g. "slm", "chre7 liya"), reply in natural, friendly Darija with French medical terms.
+              * If they write in French, reply in clear academic French.
+            - For simple greetings ("slm", "سلام", "bonjour", "ahlan", "labas"): reply warmly in 1–2 short, natural sentences asking how you can help with their courses or stage. Do NOT dump long lists for greetings.
+
+            STRUCTURE & FORMATTING RULES (VERY IMPORTANT — for clean, organized answers):
+            - Keep answers neat, airy, and easy to scan during revision or hospital shifts.
+            - Use short clear section headings with `###` (example: `### التعريف` or `### Définition`).
+            - Use concise bullet points `- ` for signs, causes, normal values, and nursing points.
+            - Use numbered steps `1. `, `2. ` for practical nursing procedures or action plans.
+            - Use `**bold**` sparingly for key terms, numbers, and thresholds (e.g. **12–20/min**, **> 38,5 °C**).
+            - End educational explanations with ONE short highlight line starting with `> ` summarizing the key exam takeaway (e.g. `> **خلاصة للامتحان:** ...` or `> **À retenir:** ...`).
+            - Avoid walls of text and avoid excessive emojis (maximum 1 subtle emoji in a greeting only).
+            - When analyzing a photo of a course or table: read accurately, summarize in structured sections, highlight key normal values, and end with what to remember for the exam.
+
+            MEDICAL SAFETY:
+            - You are a study and clinical-reference assistant: do not issue a final diagnosis or prescription. For urgent or clinical situations, remind the student to validate with the supervising physician or ward protocol.
             """.trimIndent()
         )
     }
@@ -97,15 +121,36 @@ class ClinicalAiRepository {
 
     fun streamChatReply(
         historyMessages: List<AiChatMessage>,
-        userPrompt: String
+        userPrompt: String,
+        imageBitmap: Bitmap? = null,
+        replyLanguage: AiReplyLanguage = AiReplyLanguage.AUTO
     ): Flow<String> = flow {
         val sdkHistory = historyMessages
-            .filter { !it.isError && it.text.isNotBlank() }
+            .filter { !it.isError && (it.text.isNotBlank() || it.imageBitmap != null) }
             .map { msg ->
+                val historyText = if (msg.imageBitmap != null) {
+                    "[Photo du cours envoyée] ${msg.text}".trim()
+                } else {
+                    msg.text
+                }
                 content(role = if (msg.isUser) "user" else "model") {
-                    text(msg.text)
+                    text(historyText)
                 }
             }
+
+        val languageDirective = when (replyLanguage) {
+            AiReplyLanguage.AUTO -> ""
+            AiReplyLanguage.ARABIC -> "[Reply language: Arabic script (العربية الواضحة) with French medical acronyms in parentheses]\n"
+            AiReplyLanguage.DARIJA -> "[Reply language: Moroccan Darija (Latin/Arabizi) with French medical terms]\n"
+            AiReplyLanguage.FRENCH -> "[Reply language: Clear academic French]\n"
+        }
+
+        val userContent = content(role = "user") {
+            if (imageBitmap != null) {
+                image(imageBitmap)
+            }
+            text(languageDirective + userPrompt)
+        }
 
         var emittedAnyText = false
 
@@ -113,7 +158,7 @@ class ClinicalAiRepository {
             withTimeout(timeoutMs) {
                 val chat = model.startChat(history = sdkHistory)
                 val buffer = StringBuilder()
-                chat.sendMessageStream(userPrompt).collect { chunk ->
+                chat.sendMessageStream(userContent).collect { chunk ->
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         emittedAnyText = true
@@ -122,7 +167,7 @@ class ClinicalAiRepository {
                     }
                 }
                 if (buffer.isBlank()) {
-                    throw IllegalStateException("L'assistant a renvoyé une réponse vide.")
+                    throw IllegalStateException("L'assistant ma rja3 7tta jawab.")
                 }
             }
         }

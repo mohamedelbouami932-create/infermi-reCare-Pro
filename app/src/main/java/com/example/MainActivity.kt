@@ -50,11 +50,11 @@ import com.example.ui.assistant.AssistantScreen
 import com.example.ui.assistant.AssistantViewModel
 import com.example.ui.calculators.CalculatorsScreen
 import com.example.ui.calculators.CalculatorsViewModel
+import com.example.ui.courses.CoursesScreen
+import com.example.ui.courses.CoursesViewModel
 import com.example.ui.navigation.NurseCareDestination
-import com.example.ui.patients.PatientsScreen
-import com.example.ui.patients.PatientsViewModel
-import com.example.ui.protocols.ProtocolsScreen
-import com.example.ui.protocols.ProtocolsViewModel
+import com.example.ui.revision.RevisionScreen
+import com.example.ui.revision.RevisionViewModel
 import com.example.ui.theme.NurseCareTheme
 
 class MainActivity : ComponentActivity() {
@@ -92,21 +92,19 @@ fun NurseCareApp(
         ClinicalRepository(db.clinicalDao(), context)
     }
 
+    val coursesViewModel: CoursesViewModel = viewModel(
+        factory = CoursesViewModel.Factory(repository)
+    )
+    val revisionViewModel: RevisionViewModel = viewModel()
     val calculatorsViewModel: CalculatorsViewModel = viewModel()
-    val patientsViewModel: PatientsViewModel = viewModel(
-        factory = PatientsViewModel.Factory(repository)
-    )
-    val protocolsViewModel: ProtocolsViewModel = viewModel(
-        factory = ProtocolsViewModel.Factory(repository)
-    )
     val assistantViewModel: AssistantViewModel = viewModel()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: NurseCareDestination.CALCULATEURS.route
+    val currentRoute = navBackStackEntry?.destination?.route ?: NurseCareDestination.COURS.route
 
     val currentDestination = NurseCareDestination.entries.firstOrNull { it.route == currentRoute }
-        ?: NurseCareDestination.CALCULATEURS
+        ?: NurseCareDestination.COURS
 
     val navigateTo: (NurseCareDestination) -> Unit = { destination ->
         navController.navigate(destination.route) {
@@ -137,7 +135,7 @@ fun NurseCareApp(
                             Text(
                                 text = currentDestination.labelFr,
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     },
@@ -184,7 +182,7 @@ fun NurseCareApp(
                                 },
                                 label = {
                                     Text(
-                                        text = destination.labelFr,
+                                        text = destination.navLabelFr,
                                         maxLines = 1
                                     )
                                 },
@@ -228,17 +226,17 @@ fun NurseCareApp(
 
                 NavHost(
                     navController = navController,
-                    startDestination = NurseCareDestination.CALCULATEURS.route,
+                    startDestination = NurseCareDestination.COURS.route,
                     modifier = Modifier.weight(1f)
                 ) {
+                    composable(NurseCareDestination.COURS.route) {
+                        CoursesScreen(viewModel = coursesViewModel)
+                    }
+                    composable(NurseCareDestination.REVISION.route) {
+                        RevisionScreen(viewModel = revisionViewModel)
+                    }
                     composable(NurseCareDestination.CALCULATEURS.route) {
                         CalculatorsScreen(viewModel = calculatorsViewModel)
-                    }
-                    composable(NurseCareDestination.PATIENTS.route) {
-                        PatientsScreen(viewModel = patientsViewModel)
-                    }
-                    composable(NurseCareDestination.PROTOCOLES.route) {
-                        ProtocolsScreen(viewModel = protocolsViewModel)
                     }
                     composable(NurseCareDestination.ASSISTANT_IA.route) {
                         AssistantScreen(viewModel = assistantViewModel)

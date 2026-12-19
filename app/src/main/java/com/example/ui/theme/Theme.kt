@@ -18,22 +18,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val NurseCareLightColorScheme = lightColorScheme(
-    primary = ClinicalTeal,
-    onPrimary = OnClinicalTeal,
-    primaryContainer = ClinicalTealContainer,
-    onPrimaryContainer = OnClinicalTealContainer,
-    secondary = SoftMint,
-    onSecondary = OnSoftMint,
-    secondaryContainer = SoftMintContainer,
-    onSecondaryContainer = OnSoftMintContainer,
-    tertiary = ClinicalBlueAccent,
-    onTertiary = OnClinicalBlueAccent,
-    tertiaryContainer = ClinicalBlueContainer,
-    onTertiaryContainer = OnClinicalBlueContainer,
+    primary = ClassicBluePrimary,
+    onPrimary = OnClassicBluePrimary,
+    primaryContainer = ClassicBlueContainer,
+    onPrimaryContainer = OnClassicBlueContainer,
+    secondary = NeutralSlateSecondary,
+    onSecondary = OnNeutralSlateSecondary,
+    secondaryContainer = NeutralSlateContainer,
+    onSecondaryContainer = OnNeutralSlateContainer,
+    tertiary = MutedAccentTertiary,
+    onTertiary = OnMutedAccentTertiary,
+    tertiaryContainer = MutedAccentContainer,
+    onTertiaryContainer = OnMutedAccentContainer,
     error = StatusUrgent,
     onError = Color.White,
     errorContainer = StatusUrgentContainer,
-    onErrorContainer = Color(0xFF410002),
+    onErrorContainer = Color(0xFF7F1D1D),
     background = LightBackground,
     onBackground = LightOnSurface,
     surface = LightSurface,
@@ -43,10 +43,10 @@ private val NurseCareLightColorScheme = lightColorScheme(
     outline = LightOutline,
     outlineVariant = LightOutlineVariant,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF8FAFA),
-    surfaceContainer = Color(0xFFEEF4F4),
-    surfaceContainerHigh = Color(0xFFE7EFEF),
-    surfaceContainerHighest = Color(0xFFDFEAEE)
+    surfaceContainerLow = Color(0xFFF9FAFB),
+    surfaceContainer = Color(0xFFF2F4F7),
+    surfaceContainerHigh = Color(0xFFECEFF3),
+    surfaceContainerHighest = Color(0xFFE4E8EE)
 )
 
 private val NurseCareDarkColorScheme = darkColorScheme(
@@ -63,9 +63,9 @@ private val NurseCareDarkColorScheme = darkColorScheme(
     tertiaryContainer = DarkTertiaryContainer,
     onTertiaryContainer = DarkOnTertiaryContainer,
     error = StatusUrgentDark,
-    onError = Color(0xFF690005),
+    onError = Color(0xFF450A0A),
     errorContainer = StatusUrgentContainerDark,
-    onErrorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFFFECACA),
     background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
@@ -74,19 +74,19 @@ private val NurseCareDarkColorScheme = darkColorScheme(
     onSurfaceVariant = DarkOnSurfaceVariant,
     outline = DarkOutline,
     outlineVariant = DarkOutlineVariant,
-    surfaceContainerLowest = Color(0xFF0A1010),
-    surfaceContainerLow = Color(0xFF141D1D),
-    surfaceContainer = Color(0xFF182222),
-    surfaceContainerHigh = Color(0xFF212C2C),
-    surfaceContainerHighest = Color(0xFF2B3737)
+    surfaceContainerLowest = Color(0xFF0E1013),
+    surfaceContainerLow = Color(0xFF171A1E),
+    surfaceContainer = Color(0xFF1E2228),
+    surfaceContainerHigh = Color(0xFF262A31),
+    surfaceContainerHighest = Color(0xFF2F343D)
 )
 
 val NurseCareShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 @Immutable

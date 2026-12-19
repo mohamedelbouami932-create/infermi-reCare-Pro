@@ -5,12 +5,56 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 enum class CalculatorTab(val labelFr: String) {
-    PERFUSION("Perfusion"),
+    IMC("IMC"),
     DOSE("Dosage"),
-    GLASGOW("Glasgow")
+    PERFUSION("Perfusion"),
+    GLASGOW("Glasgow"),
+    GROSSESSE("Grossesse"),
+    APGAR("Apgar")
+}
+
+enum class HeightUnit(val labelFr: String) {
+    CM("cm"),
+    M("m")
+}
+
+enum class BmiCategory(val labelFr: String, val rangeFr: String, val guidanceFr: String) {
+    INSUFFISANCE(
+        "Insuffisance pondérale",
+        "< 18,5 kg/m²",
+        "Risque de dénutrition : évaluer l'état nutritionnel et les apports."
+    ),
+    NORMAL(
+        "Corpulence normale",
+        "18,5 – 24,9 kg/m²",
+        "Poids adapté à la taille selon les repères de l'OMS."
+    ),
+    SURPOIDS(
+        "Surpoids",
+        "25,0 – 29,9 kg/m²",
+        "Surveillance métabolique et prévention cardiovasculaire."
+    ),
+    OBESITE_MODEREE(
+        "Obésité modérée (classe I)",
+        "30,0 – 34,9 kg/m²",
+        "Suivi tensionnel, glycémique et lipidique recommandé."
+    ),
+    OBESITE_SEVERE(
+        "Obésité sévère (classe II)",
+        "35,0 – 39,9 kg/m²",
+        "Risque cardiovasculaire élevé ; adapter les brassards TA et posologies."
+    ),
+    OBESITE_MORBIDE(
+        "Obésité morbide (classe III)",
+        "≥ 40,0 kg/m²",
+        "Prise en charge pluridisciplinaire ; vigilance respiratoire et thromboembolique."
+    )
 }
 
 enum class DurationUnit(val labelFr: String) {
@@ -33,6 +77,109 @@ enum class GlasgowSeverity(val labelFr: String, val guidanceFr: String) {
     LEGER("Traumatisme léger / État conservé (13–15)", "Surveillance neurologique standard"),
     MODERE("Altération modérée (9–12)", "Surveillance rapprochée & avis médical"),
     SEVERE("Coma / Détresse sévère (3–8)", "Risque d'obstruction des VAS — alerte réanimation")
+}
+
+enum class ApgarSeverity(val labelFr: String, val guidanceFr: String) {
+    NORMAL("Bonne adaptation (7–10)", "Soins de routine du nouveau-né et peau à peau"),
+    MODERE("Détresse modérée (4–6)", "Stimulation, désobstruction et ventilation au masque si besoin"),
+    SEVERE("Détresse sévère (0–3)", "Réanimation néonatale immédiate & appel pédiatre/réa")
+}
+
+data class PregnancyResult(
+    val ddrDay: Int,
+    val ddrMonth: Int,
+    val ddrYear: Int,
+    val dpaDay: Int,
+    val dpaMonth: Int,
+    val dpaYear: Int,
+    val weeksSA: Int,
+    val extraDays: Int,
+    val daysRemaining: Int,
+    val trimester: Int
+) {
+    val dpaFormatted: String
+        get() = String.format(Locale.FRANCE, "%02d/%02d/%04d", dpaDay, dpaMonth, dpaYear)
+
+    val termFormatted: String
+        get() = if (weeksSA >= 0) "$weeksSA SA + $extraDays j" else "—"
+
+    val trimesterLabel: String
+        get() = when (trimester) {
+            1 -> "1er trimestre (< 15 SA)"
+            2 -> "2e trimestre (15 – 28 SA)"
+            3 -> "3e trimestre (> 28 SA)"
+            else -> "Terme dépassé"
+        }
+}
+
+object ClinicalPregnancyMath {
+    private const val MS_PER_DAY = 86_400_000L
+    const val GESTATION_DAYS = 280
+
+    fun compute(
+        ddrDay: Int,
+        ddrMonth: Int,
+        ddrYear: Int,
+        todayMillis: Long = System.currentTimeMillis()
+    ): PregnancyResult? {
+        if (ddrYear !in 1990..2100 || ddrMonth !in 1..12 || ddrDay !in 1..31) return null
+
+        val utc = TimeZone.getTimeZone("UTC")
+        val ddrCal = Calendar.getInstance(utc).apply {
+            isLenient = false
+            clear()
+            set(ddrYear, ddrMonth - 1, ddrDay, 0, 0, 0)
+        }
+        val validDdrMillis = try {
+            ddrCal.timeInMillis
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+
+        val todayCal = Calendar.getInstance(utc).apply {
+            timeInMillis = todayMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+        val diffDays = ((todayCal.timeInMillis - validDdrMillis) / MS_PER_DAY).toInt()
+        if (diffDays < 0 || diffDays > 320) return null
+
+        val dpaCal = (ddrCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, GESTATION_DAYS)
+        }
+
+        val weeks = diffDays / 7
+        val extraDays = diffDays % 7
+        val remaining = (GESTATION_DAYS - diffDays).coerceAtLeast(0)
+        val trimester = when {
+            weeks < 15 -> 1
+            weeks <= 28 -> 2
+            weeks <= 42 -> 3
+            else -> 4
+        }
+
+        return PregnancyResult(
+            ddrDay = ddrDay,
+            ddrMonth = ddrMonth,
+            ddrYear = ddrYear,
+            dpaDay = dpaCal.get(Calendar.DAY_OF_MONTH),
+            dpaMonth = dpaCal.get(Calendar.MONTH) + 1,
+            dpaYear = dpaCal.get(Calendar.YEAR),
+            weeksSA = weeks,
+            extraDays = extraDays,
+            daysRemaining = remaining,
+            trimester = trimester
+        )
+    }
+
+    fun apgarSeverityFor(total: Int): ApgarSeverity = when {
+        total >= 7 -> ApgarSeverity.NORMAL
+        total >= 4 -> ApgarSeverity.MODERE
+        else -> ApgarSeverity.SEVERE
+    }
 }
 
 data class CalculatorsUiState(
@@ -58,7 +205,28 @@ data class CalculatorsUiState(
     // Glasgow Coma Scale
     val eyeScore: Int = 4,
     val verbalScore: Int = 5,
-    val motorScore: Int = 6
+    val motorScore: Int = 6,
+    // BMI (IMC) Calculator
+    val bmiWeightKg: String = "70",
+    val bmiHeight: String = "175",
+    val bmiHeightUnit: HeightUnit = HeightUnit.CM,
+    val bmiError: String? = null,
+    val bmiValue: Double? = null,
+    val bmiCategory: BmiCategory? = null,
+    val bmiHealthyWeightMinKg: Double? = null,
+    val bmiHealthyWeightMaxKg: Double? = null,
+    // Pregnancy (DDR / DPA) Calculator
+    val ddrDay: String = "",
+    val ddrMonth: String = "",
+    val ddrYear: String = "",
+    val pregnancyError: String? = null,
+    val pregnancyResult: PregnancyResult? = null,
+    // Apgar Score (Pediatrics)
+    val apgarAppearance: Int = 2,
+    val apgarPulse: Int = 2,
+    val apgarGrimace: Int = 2,
+    val apgarActivity: Int = 2,
+    val apgarRespiration: Int = 2
 ) {
     val glasgowTotal: Int get() = eyeScore + verbalScore + motorScore
     val glasgowSeverity: GlasgowSeverity
@@ -67,6 +235,11 @@ data class CalculatorsUiState(
             glasgowTotal >= 9 -> GlasgowSeverity.MODERE
             else -> GlasgowSeverity.SEVERE
         }
+
+    val apgarTotal: Int
+        get() = apgarAppearance + apgarPulse + apgarGrimace + apgarActivity + apgarRespiration
+    val apgarSeverity: ApgarSeverity
+        get() = ClinicalPregnancyMath.apgarSeverityFor(apgarTotal)
 }
 
 class CalculatorsViewModel : ViewModel() {
@@ -74,8 +247,21 @@ class CalculatorsViewModel : ViewModel() {
     val uiState: StateFlow<CalculatorsUiState> = _uiState.asStateFlow()
 
     init {
+        recalculateBmi()
         recalculateIv()
         recalculateDose()
+        // Default DDR to 14 weeks ago so the calculator shows a realistic example on open
+        val defaultDdr = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -98)
+        }
+        _uiState.update {
+            it.copy(
+                ddrDay = defaultDdr.get(Calendar.DAY_OF_MONTH).toString(),
+                ddrMonth = (defaultDdr.get(Calendar.MONTH) + 1).toString(),
+                ddrYear = defaultDdr.get(Calendar.YEAR).toString()
+            )
+        }
+        recalculatePregnancy()
     }
 
     fun selectTab(tab: CalculatorTab) {
@@ -276,6 +462,222 @@ class CalculatorsViewModel : ViewModel() {
 
     fun resetGlasgow() {
         _uiState.update { it.copy(eyeScore = 4, verbalScore = 5, motorScore = 6) }
+    }
+
+    // --- BMI (IMC) Calculator ---
+    fun onBmiWeightChanged(value: String) {
+        _uiState.update { it.copy(bmiWeightKg = value) }
+        recalculateBmi()
+    }
+
+    fun onBmiHeightChanged(value: String) {
+        _uiState.update { it.copy(bmiHeight = value) }
+        recalculateBmi()
+    }
+
+    fun onBmiHeightUnitChanged(unit: HeightUnit) {
+        val currentState = _uiState.value
+        if (currentState.bmiHeightUnit == unit) return
+        val currentHeight = parsePositiveNumber(currentState.bmiHeight)
+        val convertedHeightText = if (currentHeight != null && currentHeight > 0.0) {
+            when (unit) {
+                HeightUnit.M -> String.format(Locale.US, "%.2f", currentHeight / 100.0)
+                HeightUnit.CM -> (currentHeight * 100.0).roundToInt().toString()
+            }
+        } else {
+            currentState.bmiHeight
+        }
+        _uiState.update {
+            it.copy(
+                bmiHeightUnit = unit,
+                bmiHeight = convertedHeightText
+            )
+        }
+        recalculateBmi()
+    }
+
+    fun resetBmi() {
+        _uiState.update {
+            it.copy(
+                bmiWeightKg = "",
+                bmiHeight = "",
+                bmiError = "Veuillez saisir le poids et la taille.",
+                bmiValue = null,
+                bmiCategory = null,
+                bmiHealthyWeightMinKg = null,
+                bmiHealthyWeightMaxKg = null
+            )
+        }
+    }
+
+    private fun recalculateBmi() {
+        val state = _uiState.value
+        val weightKg = parsePositiveNumber(state.bmiWeightKg)
+        val rawHeight = parsePositiveNumber(state.bmiHeight)
+
+        val heightM = when {
+            rawHeight == null -> null
+            state.bmiHeightUnit == HeightUnit.CM -> rawHeight / 100.0
+            else -> rawHeight
+        }
+
+        val error = when {
+            state.bmiWeightKg.isBlank() || state.bmiHeight.isBlank() ->
+                "Veuillez renseigner le poids et la taille."
+            weightKg == null || weightKg <= 0.0 ->
+                "Le poids doit être strictement supérieur à 0 kg."
+            weightKg > 500.0 ->
+                "Poids hors plage clinique (max 500 kg)."
+            rawHeight == null || rawHeight <= 0.0 ->
+                "La taille doit être strictement supérieure à 0."
+            heightM == null || heightM < 0.3 || heightM > 2.8 ->
+                when (state.bmiHeightUnit) {
+                    HeightUnit.CM -> "La taille doit être comprise entre 30 et 280 cm."
+                    HeightUnit.M -> "La taille doit être comprise entre 0,30 et 2,80 m."
+                }
+            else -> null
+        }
+
+        if (error != null || weightKg == null || heightM == null || heightM <= 0.0) {
+            _uiState.update {
+                it.copy(
+                    bmiError = error,
+                    bmiValue = null,
+                    bmiCategory = null,
+                    bmiHealthyWeightMinKg = null,
+                    bmiHealthyWeightMaxKg = null
+                )
+            }
+            return
+        }
+
+        val heightSquared = heightM * heightM
+        val bmi = weightKg / heightSquared
+        val category = when {
+            bmi < 18.5 -> BmiCategory.INSUFFISANCE
+            bmi < 25.0 -> BmiCategory.NORMAL
+            bmi < 30.0 -> BmiCategory.SURPOIDS
+            bmi < 35.0 -> BmiCategory.OBESITE_MODEREE
+            bmi < 40.0 -> BmiCategory.OBESITE_SEVERE
+            else -> BmiCategory.OBESITE_MORBIDE
+        }
+
+        _uiState.update {
+            it.copy(
+                bmiError = null,
+                bmiValue = bmi,
+                bmiCategory = category,
+                bmiHealthyWeightMinKg = 18.5 * heightSquared,
+                bmiHealthyWeightMaxKg = 24.9 * heightSquared
+            )
+        }
+    }
+
+    // --- Pregnancy Calculator (DDR / DPA / SA) ---
+    fun onDdrDatePicked(day: Int, month: Int, year: Int) {
+        _uiState.update {
+            it.copy(
+                ddrDay = day.toString(),
+                ddrMonth = month.toString(),
+                ddrYear = year.toString()
+            )
+        }
+        recalculatePregnancy()
+    }
+
+    fun onDdrDayChanged(value: String) {
+        _uiState.update { it.copy(ddrDay = value.filter { c -> c.isDigit() }.take(2)) }
+        recalculatePregnancy()
+    }
+
+    fun onDdrMonthChanged(value: String) {
+        _uiState.update { it.copy(ddrMonth = value.filter { c -> c.isDigit() }.take(2)) }
+        recalculatePregnancy()
+    }
+
+    fun onDdrYearChanged(value: String) {
+        _uiState.update { it.copy(ddrYear = value.filter { c -> c.isDigit() }.take(4)) }
+        recalculatePregnancy()
+    }
+
+    fun resetPregnancy() {
+        _uiState.update {
+            it.copy(
+                ddrDay = "",
+                ddrMonth = "",
+                ddrYear = "",
+                pregnancyError = "Veuillez saisir la date des dernières règles (DDR).",
+                pregnancyResult = null
+            )
+        }
+    }
+
+    private fun recalculatePregnancy() {
+        val state = _uiState.value
+        val day = state.ddrDay.toIntOrNull()
+        val month = state.ddrMonth.toIntOrNull()
+        val year = state.ddrYear.toIntOrNull()
+
+        if (day == null || month == null || year == null || state.ddrYear.length < 4) {
+            _uiState.update {
+                it.copy(
+                    pregnancyError = "Veuillez saisir une DDR valide (JJ / MM / AAAA).",
+                    pregnancyResult = null
+                )
+            }
+            return
+        }
+
+        val result = ClinicalPregnancyMath.compute(day, month, year)
+        if (result == null) {
+            _uiState.update {
+                it.copy(
+                    pregnancyError = "Date invalide ou hors plage de grossesse (0 à 45 SA).",
+                    pregnancyResult = null
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                pregnancyError = null,
+                pregnancyResult = result
+            )
+        }
+    }
+
+    // --- Apgar Score (Pediatrics) ---
+    fun setApgarAppearance(score: Int) {
+        _uiState.update { it.copy(apgarAppearance = score.coerceIn(0, 2)) }
+    }
+
+    fun setApgarPulse(score: Int) {
+        _uiState.update { it.copy(apgarPulse = score.coerceIn(0, 2)) }
+    }
+
+    fun setApgarGrimace(score: Int) {
+        _uiState.update { it.copy(apgarGrimace = score.coerceIn(0, 2)) }
+    }
+
+    fun setApgarActivity(score: Int) {
+        _uiState.update { it.copy(apgarActivity = score.coerceIn(0, 2)) }
+    }
+
+    fun setApgarRespiration(score: Int) {
+        _uiState.update { it.copy(apgarRespiration = score.coerceIn(0, 2)) }
+    }
+
+    fun resetApgar() {
+        _uiState.update {
+            it.copy(
+                apgarAppearance = 2,
+                apgarPulse = 2,
+                apgarGrimace = 2,
+                apgarActivity = 2,
+                apgarRespiration = 2
+            )
+        }
     }
 
     private fun parsePositiveNumber(raw: String): Double? {

@@ -1,9 +1,11 @@
 package com.example.ui.assistant
 
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.repository.AiChatMessage
+import com.example.data.repository.AiReplyLanguage
 import com.example.data.repository.ClinicalAiRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -27,8 +29,13 @@ sealed interface AssistantStatus {
 data class AssistantUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val inputText: String = "",
+    val pendingImage: Bitmap? = null,
+    val selectedLanguage: AiReplyLanguage = AiReplyLanguage.AUTO,
+    val isListening: Boolean = false,
+    val statusNotice: String? = null,
     val status: AssistantStatus = AssistantStatus.Idle,
-    val lastFailedPrompt: String? = null
+    val lastFailedPrompt: String? = null,
+    val lastFailedImage: Bitmap? = null
 )
 
 class AssistantViewModel(
@@ -41,48 +48,100 @@ class AssistantViewModel(
     private var activeJob: Job? = null
 
     val quickPrompts: List<Pair<String, String>> = listOf(
-        "Expliquer un bilan biologique" to
-            "Peux-tu m'expliquer comment interpréter rapidement une NFS et un ionogramme sanguin pour une surveillance infirmière ?",
-        "Effets secondaires d'un médicament" to
-            "Quels sont les principaux effets indésirables et la surveillance infirmière pour les corticoïdes et les anticoagulants (HBPM/AVK) ?",
-        "Préparer une transmission ciblée (DAR)" to
-            "Aide-moi à rédiger un modèle structuré de transmission ciblée (Données, Actions, Résultats) pour un patient fébrile à 38,9°C avec SpO2 à 90%."
+        "سلام" to "سلام",
+        "العلامات الحيوية" to
+            "اشرح لي العلامات الحيوية (les paramètres vitaux) وقيمها الطبيعية بطريقة منظمة وسهلة للحفظ للامتحان.",
+        "Soins de base" to
+            "Chre7 liya b tariqa mndma la règle des 5 B w l'hygiène des mains f les soins de base.",
+        "HTA & Diabète" to
+            "3tini résumé mratab 3la l'HTA w l'diabète (signes, seuils, rôle infirmier)."
     )
 
+    fun selectLanguage(language: AiReplyLanguage) {
+        _uiState.update { it.copy(selectedLanguage = language) }
+    }
+
     fun onInputChanged(value: String) {
-        _uiState.update { it.copy(inputText = value) }
+        _uiState.update { it.copy(inputText = value, statusNotice = null) }
+    }
+
+    fun attachImage(bitmap: Bitmap) {
+        _uiState.update { it.copy(pendingImage = bitmap, statusNotice = null) }
+    }
+
+    fun clearPendingImage() {
+        _uiState.update { it.copy(pendingImage = null) }
+    }
+
+    fun setListening(listening: Boolean) {
+        _uiState.update { it.copy(isListening = listening) }
+    }
+
+    fun showNotice(message: String?) {
+        _uiState.update { it.copy(statusNotice = message) }
+    }
+
+    fun applyVoiceText(recognizedText: String) {
+        val cleaned = recognizedText.trim()
+        if (cleaned.isEmpty()) return
+        _uiState.update { state ->
+            val updated = if (state.inputText.isBlank()) {
+                cleaned
+            } else {
+                "${state.inputText.trim()} $cleaned"
+            }
+            state.copy(inputText = updated, isListening = false, statusNotice = null)
+        }
     }
 
     fun sendQuickPrompt(fullPrompt: String) {
-        sendPrompt(fullPrompt)
+        sendPrompt(prompt = fullPrompt, imageBitmap = null)
     }
 
     fun sendCurrentInput() {
-        val text = _uiState.value.inputText.trim()
-        if (text.isEmpty()) return
-        _uiState.update { it.copy(inputText = "") }
-        sendPrompt(text)
+        val currentState = _uiState.value
+        val typedText = currentState.inputText.trim()
+        val image = currentState.pendingImage
+        if (typedText.isEmpty() && image == null) return
+
+        val finalPrompt = if (typedText.isEmpty() && image != null) {
+            "Chre7 liya had l'cours / had s-sfha b darija w lkhasso liya f noqat mratbin l'examen."
+        } else {
+            typedText
+        }
+
+        _uiState.update { it.copy(inputText = "", pendingImage = null, statusNotice = null) }
+        sendPrompt(prompt = finalPrompt, imageBitmap = image)
     }
 
     fun retryLastPrompt() {
         val failedPrompt = _uiState.value.lastFailedPrompt ?: return
+        val failedImage = _uiState.value.lastFailedImage
         _uiState.update { state ->
             state.copy(
                 messages = state.messages.dropLastWhile { it.isError },
-                lastFailedPrompt = null
+                lastFailedPrompt = null,
+                lastFailedImage = null
             )
         }
-        sendPrompt(failedPrompt, skipAddingUserMessage = true)
+        sendPrompt(
+            prompt = failedPrompt,
+            imageBitmap = failedImage,
+            skipAddingUserMessage = true
+        )
     }
 
     fun clearConversation() {
         activeJob?.cancel()
-        _uiState.update {
-            AssistantUiState(inputText = "")
-        }
+        val lang = _uiState.value.selectedLanguage
+        _uiState.update { AssistantUiState(selectedLanguage = lang) }
     }
 
-    private fun sendPrompt(prompt: String, skipAddingUserMessage: Boolean = false) {
+    private fun sendPrompt(
+        prompt: String,
+        imageBitmap: Bitmap?,
+        skipAddingUserMessage: Boolean = false
+    ) {
         if (_uiState.value.status is AssistantStatus.Loading ||
             _uiState.value.status is AssistantStatus.Streaming
         ) {
@@ -99,22 +158,33 @@ class AssistantViewModel(
                     messages = state.messages + AiChatMessage(
                         id = userMsgId,
                         isUser = true,
-                        text = prompt
+                        text = prompt,
+                        imageBitmap = imageBitmap
                     ),
                     status = AssistantStatus.Loading,
-                    lastFailedPrompt = null
+                    lastFailedPrompt = null,
+                    lastFailedImage = null
                 )
             }
         } else {
-            _uiState.update { it.copy(status = AssistantStatus.Loading, lastFailedPrompt = null) }
+            _uiState.update {
+                it.copy(
+                    status = AssistantStatus.Loading,
+                    lastFailedPrompt = null,
+                    lastFailedImage = null
+                )
+            }
         }
 
+        val chosenLanguage = _uiState.value.selectedLanguage
         activeJob = viewModelScope.launch {
             var assistantMessageCreated = false
             try {
                 aiRepository.streamChatReply(
                     historyMessages = priorHistory,
-                    userPrompt = prompt
+                    userPrompt = prompt,
+                    imageBitmap = imageBitmap,
+                    replyLanguage = chosenLanguage
                 ).collect { accumulatedText ->
                     if (!assistantMessageCreated) {
                         assistantMessageCreated = true
@@ -146,24 +216,32 @@ class AssistantViewModel(
                 _uiState.update { it.copy(status = AssistantStatus.Idle) }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI chat request timed out", e)
-                val errorText = "Délai d'attente dépassé. Vérifiez votre connexion réseau et réessayez."
-                appendErrorState(errorText, prompt)
+                appendErrorState(
+                    errorText = "T3attal l'jawab chwiya. Chouf l'connexion w 3awed jarrab.",
+                    failedPrompt = prompt,
+                    failedImage = imageBitmap
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI chat request failed", e)
                 val errorText = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Impossible de contacter l'assistant IA."
-                appendErrorState(errorText, prompt)
+                    ?: "Ma qdernach ntaslo b l'assistant IA daba."
+                appendErrorState(errorText, prompt, imageBitmap)
             }
         }
     }
 
-    private fun appendErrorState(errorText: String, failedPrompt: String) {
+    private fun appendErrorState(
+        errorText: String,
+        failedPrompt: String,
+        failedImage: Bitmap?
+    ) {
         _uiState.update { state ->
             state.copy(
                 status = AssistantStatus.Error(errorText),
                 lastFailedPrompt = failedPrompt,
+                lastFailedImage = failedImage,
                 messages = state.messages + AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     isUser = false,

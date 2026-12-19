@@ -10,7 +10,12 @@ import com.example.data.local.ShiftTaskEntity
 import com.example.data.local.VitalSignLogEntity
 import com.example.data.model.ClinicalProtocol
 import com.example.data.model.ClinicalProtocolsCatalog
+import com.example.data.model.NursingCourse
+import com.example.data.model.NursingCoursesCatalog
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +42,17 @@ class ClinicalRepository(
         dao.observeFavoriteProtocolIds().map { it.toSet() }
 
     val protocols: List<ClinicalProtocol> = ClinicalProtocolsCatalog.allProtocols
+
+    private val prefs by lazy {
+        context.getSharedPreferences("nursecare_prefs", Context.MODE_PRIVATE)
+    }
+
+    private val _completedCourseIds = MutableStateFlow(
+        prefs.getStringSet(KEY_COMPLETED_COURSES, emptySet())?.toSet() ?: emptySet()
+    )
+    val completedCourseIds: StateFlow<Set<String>> = _completedCourseIds.asStateFlow()
+
+    val courses: List<NursingCourse> = NursingCoursesCatalog.allCourses
 
     suspend fun seedSamplePatientsIfFirstLaunch() {
         seedMutex.withLock {
@@ -216,5 +232,16 @@ class ClinicalRepository(
         } else {
             dao.insertFavoriteProtocol(FavoriteProtocolEntity(protocolId))
         }
+    }
+
+    fun toggleCourseCompleted(courseId: String) {
+        val current = _completedCourseIds.value
+        val updated = if (courseId in current) current - courseId else current + courseId
+        _completedCourseIds.value = updated
+        prefs.edit().putStringSet(KEY_COMPLETED_COURSES, updated).apply()
+    }
+
+    companion object {
+        private const val KEY_COMPLETED_COURSES = "completed_courses_v1"
     }
 }

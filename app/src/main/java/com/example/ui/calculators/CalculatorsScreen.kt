@@ -3,6 +3,7 @@ package com.example.ui.calculators
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.PregnantWoman
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WaterDrop
@@ -37,9 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -77,41 +78,48 @@ fun CalculatorsScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-            SingleChoiceSegmentedButtonRow(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("calculator_tab_selector")
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("calculator_tab_selector"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CalculatorTab.entries.forEachIndexed { index, tab ->
+                CalculatorTab.entries.forEach { tab ->
                     val icon = when (tab) {
+                        CalculatorTab.IMC -> Icons.Filled.MonitorWeight
                         CalculatorTab.PERFUSION -> Icons.Filled.WaterDrop
                         CalculatorTab.DOSE -> Icons.Filled.Medication
                         CalculatorTab.GLASGOW -> Icons.Filled.Psychology
+                        CalculatorTab.GROSSESSE -> Icons.Filled.PregnantWoman
+                        CalculatorTab.APGAR -> Icons.Filled.ChildCare
                     }
-                    SegmentedButton(
+                    FilterChip(
                         selected = state.selectedTab == tab,
                         onClick = { viewModel.selectTab(tab) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = CalculatorTab.entries.size
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("calc_tab_${tab.name.lowercase()}"),
-                        icon = {
+                        label = {
+                            Text(
+                                text = tab.labelFr,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        },
+                        leadingIcon = {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                        }
-                    ) {
-                        Text(
-                            text = tab.labelFr,
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("calc_tab_${tab.name.lowercase()}")
+                    )
                 }
             }
 
@@ -122,9 +130,12 @@ fun CalculatorsScreen(
                 label = "calculator_content"
             ) { tab ->
                 when (tab) {
+                    CalculatorTab.IMC -> BmiCalculatorSection(state, viewModel)
                     CalculatorTab.PERFUSION -> IvDripCalculatorSection(state, viewModel)
                     CalculatorTab.DOSE -> DosageCalculatorSection(state, viewModel)
                     CalculatorTab.GLASGOW -> GlasgowCalculatorSection(state, viewModel)
+                    CalculatorTab.GROSSESSE -> PregnancyCalculatorSection(state, viewModel)
+                    CalculatorTab.APGAR -> ApgarCalculatorSection(state, viewModel)
                 }
             }
 
